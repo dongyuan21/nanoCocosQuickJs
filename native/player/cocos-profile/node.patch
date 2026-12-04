@@ -1,0 +1,51 @@
+--- a/core/scene-graph/Node.h
++++ b/core/scene-graph/Node.h
+@@ -603 +602,0 @@
+-    inline se::Object *_getSharedArrayBufferObject() const { return _sharedMemoryActor.getSharedArrayBufferObject(); } // NOLINT
+@@ -689 +687,0 @@
+-    bindings::NativeMemorySharedToScriptActor _sharedMemoryActor;
+--- a/core/scene-graph/Node.cpp
++++ b/core/scene-graph/Node.cpp
+@@ -59,12 +58,0 @@
+-#define NODE_SHARED_MEMORY_BYTE_LENGTH (36)
+-#ifdef __clang__
+-#pragma clang diagnostic push
+-#pragma clang diagnostic ignored "-Winvalid-offsetof"
+-#endif
+-    static_assert(offsetof(Node, _finalOpacity) + sizeof(_finalOpacity) - offsetof(Node, _eventMask) == NODE_SHARED_MEMORY_BYTE_LENGTH, "Wrong shared memory size");
+-#ifdef __clang__
+-#pragma clang diagnostic pop
+-#endif
+-    _sharedMemoryActor.initialize(&_eventMask, NODE_SHARED_MEMORY_BYTE_LENGTH);
+-#undef NODE_SHARED_MEMORY_BYTE_LENGTH
+-
+@@ -123,2 +111,2 @@
+-    auto *scene = dynamic_cast<Scene *>(newParent);
+-    if (isPersistNode() && scene == nullptr) {
++    // This player creates Node roots and never constructs a 3D Scene.
++    if (isPersistNode()) {
+--- a/math/Vec3.cpp
++++ b/math/Vec3.cpp
+@@ -34,21 +34 @@
+-#if (CC_PLATFORM == CC_PLATFORM_IOS)
+-    #if defined(__arm64__)
+-        #define USE_NEON64
+-        #define INCLUDE_NEON64
+-    #endif
+-#elif (CC_PLATFORM == CC_PLATFORM_ANDROID)
+-    #if defined(__arm64__) || defined(__aarch64__)
+-        #define USE_NEON64
+-        #define INCLUDE_NEON64
+-    #elif defined(__ARM_NEON__)
+-        #define INCLUDE_NEON32
+-    #endif
+-#endif
+-
+-#if defined(USE_NEON64) || defined(USE_NEON32) || defined(INCLUDE_NEON32)
+-    #include "enoki/array.h"
+-    #ifndef ENOKI_ARM_NEON
+-        #error "ENOKI_ARM_NEON isn't enabled!"
+-    #endif
+-using SimdVec4 = enoki::Array<float, 4>;
+-#endif
++// Use the upstream scalar Vec3 paths in the small 2D player.

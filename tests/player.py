@@ -53,3 +53,36 @@ with TemporaryDirectory() as temp:
     assert play('pointer 1 1 1\nframe 0\n')(0,0) == '4a1234'
     package.write_bytes(package.read_bytes()[:-1])
     assert run([preview,package,image], input='', text=True).returncode != 0
+
+    # Render, move, hide, reorder, detach, and reattach a native subtree.
+    (temp/'scene.json').write_text(json.dumps(dict(width=12,height=8,scripts=['main.js'])))
+    (temp/'main.js').write_text("""
+        const bg = stage.root.child().setRect(12,8,0x112233);
+        const group = stage.root.child().setPosition(1,1);
+        const red = group.child().setRect(3,2,0xff0000);
+        const blue = group.child().setPosition(1,0).setRect(3,2,0x0000ff);
+        function rejects(f) { try { f(); } catch { return; } throw Error('invalid tree accepted'); }
+        rejects(() => group.setParent(red));
+        rejects(() => stage.root.setParent(null));
+        rejects(() => blue.setSiblingIndex(2));
+        globalThis.scene = {
+            frame() {},
+            pointer(x) {
+                if (x === 1) red.setSiblingIndex(1);
+                if (x === 2) group.setPosition(4,2);
+                if (x === 3) group.setVisible(false);
+                if (x === 4) group.setParent(null);
+                if (x === 5) group.setParent(bg).setVisible(true);
+            }
+        };
+    """)
+    export(temp)
+    assert play()(2,1) == '0000ff'
+    def steps(*actions):
+        return ''.join(f'pointer {x} 0 1\nframe 0\n' for x in actions)
+    assert play(steps(1))(2,1) == 'ff0000'
+    positions = play(steps(1,2))
+    assert positions(5,2) == 'ff0000' and positions(2,1) == '112233'
+    assert play(steps(2,3))(5,2) == '112233'
+    assert play(steps(2,4))(5,2) == '112233'
+    assert play(steps(2,3,4,5))(5,2) == '0000ff'

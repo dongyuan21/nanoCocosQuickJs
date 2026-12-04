@@ -5,11 +5,11 @@
 | 可运行的导出物 | 操作 | 覆盖的引擎能力 |
 | --- | --- | --- |
 | [Signal Garden](examples/exports/signal.cqj) · [项目](examples/signal) | 看完闪烁顺序再依次点按 | Cocos 原生矩形实例、触摸命中、状态切换 |
-| [Ferry Light](examples/exports/paddle.cqj) · [项目](examples/paddle) | 按住并左右拖动挡板接住光点 | 按时间更新、连续输入、带透明度的 PNG 精灵 |
+| [Ferry Light](examples/exports/paddle.cqj) · [项目](examples/paddle) | 按住并左右拖动挡板接住光点 | 按时间更新、连续输入、原生父子节点、Creator 预制体、透明 PNG |
 
 ## 构建与导出
 
-宿主开发环境需要 CMake 3.20+、C/C++17 编译器、Node.js/npm 和 Python 3。宿主实测环境为 Linux x86-64。CMake 默认获取 Cocos 3.8.8 所需的 Boost 1.78 头文件。已有本地副本时，可传入 `-DCQJ_BOOST_INCLUDE=/path/to/boost_1_78_0`。
+宿主开发环境需要 CMake 3.20+、C/C++17 编译器、Node.js 18+/npm、Python 3 和 `patch`。宿主实测环境为 Linux x86-64。CMake 默认获取 Cocos 3.8.8 所需的 Boost 1.78 头文件。已有本地副本时，可传入 `-DCQJ_BOOST_INCLUDE=/path/to/boost_1_78_0`。
 
 ```sh
 git submodule update --init --depth 1 upstream/cocos-engine native/external/sources/quickjs-ng
@@ -47,7 +47,24 @@ globalThis.scene = {
 };
 ```
 
-`dt` 以秒计，单次更新上限为 0.1 秒。坐标原点为左上角。主指按下、拖动时 `down=true`，释放和取消时为 false。`new stage.Rect(x,y,w,h)` 创建 Cocos 原生矩形，支持 `contains(px,py)` 与可读写属性 `x`。引擎在脚本启动和每次回调后执行 Promise 待处理任务。当前的 `scene.json` 是本项目的导出格式，尚未接入 Creator 编辑器的场景序列化协议。
+`dt` 以秒计，单次更新上限为 0.1 秒。坐标原点为左上角。主指按下、拖动时 `down=true`，释放和取消时为 false。`new stage.Rect(x,y,w,h)` 创建 Cocos 原生矩形，支持 `contains(px,py)` 与可读写属性 `x`。引擎在脚本启动和每次回调后执行 Promise 待处理任务。`scene.json` 是导出清单。
+
+### 原生节点与 Creator 预制体
+
+游戏可以在初始化时创建节点，每帧只更新变化的属性。下面的光点位于画布坐标 `(35, 18)`。移动或隐藏 `group` 会同时影响它的子节点。
+
+```js
+const group = stage.root.child().setPosition(30, 10);
+const light = group.child().setPosition(5, 8).setSprite('beacon');
+globalThis.scene = {
+    frame() {},
+    pointer(x, y, down) { if (down) group.setPosition(x, y); }
+};
+```
+
+`child()` 返回新节点。`setPosition(x,y)` 设置本地位置，`setRect(w,h,rgb)` 和 `setSprite(name)` 设置节点的绘制内容。父节点先绘制，同一父节点下按子节点顺序绘制，`setSiblingIndex(i)` 可调整该顺序。`setVisible(false)` 隐藏整棵子树，`setParent(null)` 可摘下节点并保留脚本引用，重新挂载时保留本地位置。树深上限为 128 层，包含根节点。使用场景图后每帧清屏，执行 `frame` 回调与微任务，再绘制节点。
+
+[挡板示例的清单](examples/paddle/scene.json) 用 `prefabs` 声明 Creator 3.8 的 `.prefab` 文件，用 `spriteFrames` 把帧 UUID 映射到已声明的独立 PNG。脚本调用 `stage.prefabs.beacon(parent)` 即可实例化。导出器将静态节点层级、位置、激活状态、UI 锚点和原尺寸普通 Sprite 转为字节码；原始预制体 JSON 不进入游戏包。当前仅支持平移，旋转、缩放、切片精灵、自定义活动组件与嵌套预制体等输入会导致导出失败。完整 Creator 工程和 `.scene` 导入仍待实现。
 
 ### Android arm64
 
@@ -76,13 +93,13 @@ adb shell 'echo "frame 0.1" | /data/local/tmp/cqj-preview /data/local/tmp/paddle
 adb pull /data/local/tmp/paddle.ppm build/android-paddle.ppm
 ```
 
-在 API 25 arm64 模拟环境中分别回放了两个示例。挡板的拖动与一帧更新、记忆游戏的倒计时与一次正确点按，均得到与 Linux 宿主逐字节一致的 PPM 输出。
+在 API 25 arm64 模拟器的命令行播放器中回放了两个导出包。使用预制体的挡板游戏接收拖动并推进一帧，使用直接绘制接口的记忆游戏经过倒计时和一次正确点按。两次输出的 PPM 均与相同输入下的 Linux 宿主结果逐字节一致。
 
 ## 当前实现与验证范围
 
-- **Cocos 后端**。复用锁定提交的 `se::Value`、`se::State`、`RefCounter`、`HandleObject` 和 `cc::Rect`。QuickJS 后端管理上下文、转换函数参数与返回值，实现了一个原生类的构造、属性、类型检查和 GC 终结回调。完整 SWIG 自动绑定、Cocos 原生场景图与 Creator 工程兼容仍在开发范围内。
+- **Cocos 后端**。复用锁定提交的 `se::Value`、`se::State`、`RefCounter`、`HandleObject` 和 `cc::Rect`。QuickJS 后端管理上下文、转换函数参数与返回值，实现了一个原生类的构造、属性、类型检查和 GC 终结回调。原生场景图直接使用同一提交的 `cc::Node` 管理节点归属、兄弟顺序和世界坐标。本播放器在构建目录中裁掉 Node 的私有 JS 共享视图与 3D Scene 检查，并选择 Vec3 标量实现。完整 SWIG 自动绑定仍待实现。
 - **游戏资源**。无图片时使用 CQJ1，将逻辑分辨率与字节码一起导出。含 PNG 时使用 CQJ2，离线解码 RGBA 并按图片选择原始像素或游程编码。播放器校验尺寸和段长，加载时解码一次，绘制时支持裁剪和透明混合。
-- **验证**。宿主测试从真实游戏包检查像素、动画、触摸、状态变化与微任务，并创建 100,000 个原生矩形验证构造、属性访问和释放路径。另有源码执行与原生函数注册测试。Android 构建关闭源码解析器，仅打包 arm64 原生库和游戏资源。
+- **验证**。宿主测试从真实游戏包检查像素、动画、触摸、状态变化与微任务，并创建 100,000 个原生矩形验证构造、属性访问和释放路径。节点测试覆盖重新挂载、子树显隐、层次调整和旧位置重绘；预制体测试读取锁定版本的 Creator 默认 Sprite 模板并检查锚点与导入失败路径。另有源码执行与原生函数注册测试。Android 构建关闭源码解析器，仅打包 arm64 原生库和游戏资源。
 - **开发边界**。当前渲染器是软件像素画布。音频、完整 JNI 业务桥、真机性能和大规模项目覆盖尚未验收。
 
 早期 `tools/measure.mjs` 和 `benchmarks/tiles` 保留作脚本编码实验。其可玩 H5 使用另一套示例规则。与原生导出游戏比较整包体积时，应另建玩法、素材和交互一致的基线，并分别记录冷安装和引擎复用后的下载量。旧的 450 KB 静态库预算可由 `node tools/measure.mjs --check` 单独检查。

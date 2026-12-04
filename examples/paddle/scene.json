@@ -6,5 +6,11 @@
   ],
   "sprites": {
     "beacon": "beacon.png"
+  },
+  "prefabs": {
+    "beacon": "Beacon.prefab"
+  },
+  "spriteFrames": {
+    "fd14eb5e-ffb6-4edd-9888-f4b1aa351f6c@f9941": "beacon"
   }
 }

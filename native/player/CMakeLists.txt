@@ -28,7 +28,7 @@ foreach(file IN ITEMS config.h Value.h Value.cpp State.h PrivateObject.h HandleO
     configure_file("${wrapper}/${file}" "${overlay}/${file}" COPYONLY)
 endforeach()
 configure_file("${backend}/Object.h" "${overlay}/Object.h" COPYONLY)
-add_library(cqj_player STATIC Game.cpp RectBinding.cpp Sprites.cpp ${backend}/ScriptEngine.cpp
+add_library(cqj_player STATIC SceneGraph.cpp Game.cpp RectBinding.cpp Sprites.cpp ${backend}/ScriptEngine.cpp
     ${overlay}/Value.cpp ${overlay}/RefCounter.cpp ${overlay}/HandleObject.cpp
     ${cocos_native}/cocos/math/Geometry.cpp ${cocos_native}/cocos/math/Vec2.cpp ${cocos_native}/cocos/math/Math.cpp)
 target_compile_features(cqj_player PUBLIC cxx_std_17)
@@ -63,4 +63,9 @@ if(BUILD_TESTING AND TARGET qjs-compile AND TARGET cqj-preview)
     add_executable(cqj-se-test ${PROJECT_SOURCE_DIR}/tests/script-engine.cpp)
     target_link_libraries(cqj-se-test PRIVATE cqj_player)
     add_test(NAME script-engine COMMAND cqj-se-test)
+endif()
+add_subdirectory(cocos-profile)
+if(BUILD_TESTING AND TARGET qjs-compile)
+    find_program(CQJ_NODE node REQUIRED)
+    add_test(NAME creator-prefabs COMMAND "${CQJ_NODE}" ${PROJECT_SOURCE_DIR}/tests/prefabs.mjs)
 endif()

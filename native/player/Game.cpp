@@ -87,7 +87,7 @@ bool Game::load(const uint8_t *data, size_t size) {
         JS_SetPropertyStr(ctx, api, "height", JS_NewInt32(ctx, h)) >= 0 &&
         JS_SetPropertyStr(ctx, api, "rect", JS_NewCFunction(ctx, _SE(fillRect), "rect", 5)) >= 0 &&
         JS_SetPropertyStr(ctx, api, "sprite", JS_NewCFunction(ctx, _SE(drawSprite), "sprite", 3)) >= 0 &&
-        installRect(ctx, api);
+        installRect(ctx, api) && nodes.install(ctx, api);
     if (installed) installed = JS_SetPropertyStr(ctx, global, "stage", api) >= 0;
     else JS_FreeValue(ctx, api);
     if (!installed || !vm.runBytecode(data + 12, payload) || !vm.drainJobs()) {
@@ -114,7 +114,10 @@ bool Game::call(JSValueConst function, int argc, JSValue *args) {
 bool Game::frame(double seconds) {
     if (!ready || !std::isfinite(seconds)) return false;
     JSValue dt = JS_NewFloat64(vm.getContext(), std::clamp(seconds, 0., .1));
-    return call(draw, 1, &dt);
+    if (nodes.enabled) std::fill(surface.begin(), surface.end(), 0xff000000u);
+    if (!call(draw, 1, &dt)) return false;
+    nodes.render(*this);
+    return true;
 }
 bool Game::pointer(double x, double y, bool down) {
     if (!ready || !std::isfinite(x) || !std::isfinite(y)) return false;

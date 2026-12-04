@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdtemp, mkdir, rename, rm, realpath } from 'node:
 import { dirname, resolve, join, relative, isAbsolute, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { prefabFactory } from './prefabs.mjs';
 import { packSprites } from './sprites.mjs';
 import { minify } from 'terser';
 
@@ -26,6 +27,23 @@ async function exportGame(projectDir, destination, compiler) {
     for (const [name,file] of Object.entries(scene.sprites ?? {}))
         sprites.push([name,await readFile(await projectFile(file))]);
     const resources = sprites.length ? packSprites(sprites) : Buffer.alloc(0);
+    const prefabs = Object.entries(scene.prefabs ?? {});
+    if (prefabs.length) {
+        const sizes = new Map(sprites.map(([name, png]) => [name, {
+            width: png.readUInt32BE(16), height: png.readUInt32BE(20)
+        }]));
+        const frameMap = new Map(Object.entries(scene.spriteFrames ?? {}));
+        const factories = ['stage.prefabs=Object.create(null);'];
+        for (const [name,file] of prefabs) {
+            try {
+                const records = JSON.parse(await readFile(await projectFile(file), 'utf8'));
+                factories.push('stage.prefabs[' + JSON.stringify(name) + ']=' + prefabFactory(records, frameMap, sizes) + ';');
+            } catch (error) {
+                throw Error(file + ': ' + error.message, {cause: error});
+            }
+        }
+        scripts.unshift(factories.join('\n'));
+    }
     const {code} = await minify(scripts.join('\n;\n'), {toplevel: true});
     const directory = dirname(resolve(destination));
     await mkdir(directory, {recursive: true});
