@@ -114,3 +114,19 @@ python tests/android-paddle.py
 - **开发边界**。当前渲染器是软件像素画布。音频、完整 JNI 业务桥、真机性能和大规模项目覆盖尚未验收。
 
 早期 `tools/measure.mjs` 和 `benchmarks/tiles` 保留作脚本编码实验。其可玩 H5 使用另一套示例规则。与原生导出游戏比较整包体积时，应另建玩法、素材和交互一致的基线，并分别记录冷安装和引擎复用后的下载量。旧的 450 KB 静态库预算可由 `node tools/measure.mjs --check` 单独检查。
+
+## 性能基准
+
+优先优化等效玩法的运行性能，允许为减少 CPU 工作增加字节码。首个纯 H5 对照为 [Signal Garden](benchmarks/signal/index.html)。它直接加载同一个游戏项目的 JavaScript，并在浏览器里生成与原生引擎相同的 128×160 RGBA 像素。正常打开页面可游玩，基准模式用于固定输入回放。
+
+```sh
+cmake --build build/host --target cqj-frame-bench cqj-window-test
+python benchmarks/signal/compare.py --chrome /path/to/chrome
+build/host/native/player/cqj-window-test --bench
+```
+
+两端以 1/60 秒更新游戏时间，每 53 帧在同一位置按下和释放。预热 240 帧后，采集 41 批、每批 80 帧。计时包含脚本逻辑、输入处理和 CPU 绘图，批末在计时区外校验像素。脚本交替启动两个程序，各测七轮，输出逐轮结果及中位数。P50/P95 描述每批平均每帧耗时的分布。H5 使用内存像素缓冲，游玩时由 Canvas 显示。窗口提交、屏幕合成和真实触摸延迟需要另外测量。
+
+在 Linux x86-64、AMD EPYC 9V74、Release 构建与 Chrome Headless Shell 158.0.8127.107 上，本次原生 P50/P95 为 **13.70 / 15.03 µs**，H5 为 **21.25 / 22.50 µs**，两侧校验值均为 `2865709873`。[逐轮数据](benchmarks/signal/results.csv)
+
+窗口缩放基准独立比较旧的逐像素除法与新的列索引和扫描行复用。在宿主内存中绘制不同宽高、步长及黑边，每次先校验两种算法的全部输出，再汇总计时。Android 真机的屏幕显示与掉帧情况仍待实测。

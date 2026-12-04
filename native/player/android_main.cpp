@@ -1,4 +1,5 @@
 #include "Game.h"
+#include "WindowScaler.h"
 #include <android/asset_manager.h>
 #include <android/log.h>
 #include <android_native_app_glue.h>
@@ -10,19 +11,12 @@ namespace {
 using Clock = std::chrono::steady_clock;
 struct Player {
     cqj::Game game;
+    cqj::WindowScaler scaler;
     bool focused = false;
     bool running = true;
     bool resetClock = true;
     int finger = -1;
 };
-struct View {
-    int x, y, w, h;
-};
-View fit(int w, int h, const cqj::Game &game) {
-    double scale = std::min(double(w) / game.width(), double(h) / game.height());
-    int width = std::max(1, int(game.width()*scale)), height = std::max(1, int(game.height()*scale));
-    return {(w-width)/2, (h-height)/2, width, height};
-}
 void command(android_app *app, int32_t cmd) {
     auto &p = *static_cast<Player *>(app->userData);
     if (cmd == APP_CMD_INIT_WINDOW && app->window)
@@ -54,7 +48,8 @@ int32_t input(android_app *app, AInputEvent *event) {
     if (i == count) return 0;
     if (type == AMOTION_EVENT_ACTION_POINTER_UP && size_t(action >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT) != i)
         return 0;
-    const auto view = fit(ANativeWindow_getWidth(app->window), ANativeWindow_getHeight(app->window), p.game);
+    const auto view = cqj::fitViewport(ANativeWindow_getWidth(app->window), ANativeWindow_getHeight(app->window),
+                                       p.game.width(), p.game.height());
     const double x = (AMotionEvent_getX(event,i)-view.x)*p.game.width()/view.w;
     const double y = (AMotionEvent_getY(event,i)-view.y)*p.game.height()/view.h;
     const bool down = type == AMOTION_EVENT_ACTION_DOWN || type == AMOTION_EVENT_ACTION_MOVE;
@@ -62,20 +57,13 @@ int32_t input(android_app *app, AInputEvent *event) {
     if (!down) p.finger = -1;
     return 1;
 }
-void present(ANativeWindow *window, const cqj::Game &game) {
+void present(ANativeWindow *window, Player &player) {
     ANativeWindow_Buffer buffer{};
     if (ANativeWindow_lock(window, &buffer, nullptr) != 0) return;
     if (buffer.format == WINDOW_FORMAT_RGBA_8888 || buffer.format == WINDOW_FORMAT_RGBX_8888) {
-        const auto v = fit(buffer.width,buffer.height,game);
-        auto *base = static_cast<uint32_t *>(buffer.bits);
-        for (int y = 0; y < buffer.height; ++y) {
-            auto *row = base + size_t(y)*buffer.stride;
-            if (y < v.y || y >= v.y+v.h) { std::fill_n(row,buffer.width,0xff000000u); continue; }
-            auto *src = game.pixels().data() + size_t((y-v.y)*game.height()/v.h)*game.width();
-            std::fill_n(row,v.x,0xff000000u);
-            for (int x = 0; x < v.w; ++x) row[v.x+x] = src[x*game.width()/v.w];
-            std::fill(row+v.x+v.w,row+buffer.width,0xff000000u);
-        }
+        const auto &game = player.game;
+        player.scaler.draw(static_cast<uint32_t *>(buffer.bits), buffer.width, buffer.height,
+                           buffer.stride, game.pixels().data(), game.width(), game.height());
     }
     ANativeWindow_unlockAndPost(window);
 }
@@ -113,7 +101,7 @@ void android_main(android_app *app) {
         if (p.resetClock) { previous = next = now; p.resetClock = false; }
         if (now < next) continue;
         p.running = p.game.frame(std::chrono::duration<double>(now-previous).count());
-        if (p.running) present(app->window,p.game);
+        if (p.running) present(app->window,p);
         previous = now;
         next = now + std::chrono::microseconds(16667);
     }

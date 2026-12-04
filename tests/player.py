@@ -45,6 +45,14 @@ with TemporaryDirectory() as temp:
             r.x = i;
             if (r.x !== i || !r.contains(i+1,2)) throw Error('native rectangle');
         }
+        // The numeric fast path accepts detached calls and rejects coercion.
+        const rect = stage.rect;
+        for (const bad of [[1,2], ['1',0,1,1,0], [0,0,NaN,1,0], [0,0,1,1,-1]]) {
+            let rejected = false;
+            try { rect(...bad); } catch (e) { rejected = e instanceof TypeError; }
+            if (!rejected) throw Error('bad rectangle accepted');
+        }
+        if (rect(-1,0,6,2,0.5) !== undefined) throw Error('unexpected draw result');
         let flag = 0;
         globalThis.scene = { frame() { stage.rect(0,0,2,2,flag); },
             pointer() { Promise.resolve().then(() => flag=0x4a1234); } };
