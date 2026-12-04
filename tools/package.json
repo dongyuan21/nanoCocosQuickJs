@@ -1,6 +1,11 @@
 {
   "private": true,
   "type": "module",
-  "scripts": { "measure": "node measure.mjs" },
-  "dependencies": { "terser": "5.36.0" }
+  "scripts": {
+    "measure": "node measure.mjs"
+  },
+  "dependencies": {
+    "pngjs": "7.0.0",
+    "terser": "5.36.0"
+  }
 }

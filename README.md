@@ -1,62 +1,75 @@
 # nanoCocosQuickJs
 
-面向 8×8 方块拼图的轻量原生游戏引擎工程。目标是在 Cocos 3.8 的原生绑定上接入 quickjs-ng，同时控制引擎下载量和每款游戏的资源下载量。当前实现了宿主字节码编译器、原生字节码执行入口和 arm64 体积实验。Cocos JSB 接入与可安装 APK 待实现。
+一个用于开发、导出和运行 2D 小游戏的 Cocos / QuickJS 原生引擎原型。游戏项目提供逻辑、画布尺寸和可选 PNG 精灵，导出器生成一个 `.cqj` 包。同一个播放器负责执行字节码、更新游戏、投递触摸事件和绘图。引擎源码没有游戏名、棋盘规则或示例关卡。
 
-## 已测结果
+| 可运行的导出物 | 操作 | 覆盖的引擎能力 |
+| --- | --- | --- |
+| [Signal Garden](examples/exports/signal.cqj) · [项目](examples/signal) | 看完闪烁顺序再依次点按 | Cocos 原生矩形实例、触摸命中、状态切换 |
+| [Ferry Light](examples/exports/paddle.cqj) · [项目](examples/paddle) | 按住并左右拖动挡板接住光点 | 按时间更新、连续输入、带透明度的 PNG 精灵 |
 
-Android NDK r27d（27.3.13750724），arm64-v8a，API 24，Release。宿主编译器保留源码解析器，Android 播放端关闭解析器。通过 Git 子模块固定 quickjs-ng v0.18.0（d7215b0）与 Cocos v3.8.8（411f98d）。基线仅涉及当前仓库的原创单屏拼图《泊格》。
+## 构建与导出
 
-| 对象 | 原始字节 | Brotli 11 字节 |
-| --- | ---: | ---: |
-| 同一套落子、消除和计分规则，Terser 压缩的 JS | 557 | 320 |
-| 由上一行 JS 编译的 QuickJS 字节码，剥离源码和调试信息 | 947 | 664 |
-| 可玩的单文件 H5，包含上述规则、显示和输入 | 2,158 | 1,026 |
-| Android 字节码执行库 libcqj_vm.so | 657,608 | 251,628 |
-
-Brotli 列是逐个文件离线压缩的响应体大小。H5 基线没有外部资源。原生执行库只负责运行脚本，尚不包含 Cocos 渲染、输入、JNI 或 APK 容器。实际首装下载量需要在相同玩法、视听效果和交互功能下，用最终分发包重新测量。目前同规则的字节码比 JS 多 344 个压缩字节。
-
-| Android 构建 | libqjs.a 原始字节 | 链接并剥离后的 VM .so 原始字节 |
-| --- | ---: | ---: |
-| -Os，函数与数据分节，链接时清理 | 1,315,470 | 657,608 |
-| 相同配置加 Release LTO | 1,211,390 | 656,080 |
-
-第一阶段的静态库预算按严格小于 450,000 B 执行。两种构建也均超过 450 KiB。按项目验收顺序，后续 Cocos 绑定尚未开始。帧率、PSS、APK 大小及启动耗时均待真机验证。
-
-## 构建和复测
-
-需要 Linux 或 macOS 宿主、CMake 3.20+、C 编译器、Python 3、Node.js/npm，以及 Android NDK r27d。上述数字在 Linux x86-64 测得。只复测当前阶段时初始化 quickjs-ng 即可；要检查 Cocos 绑定，再初始化 upstream/cocos-engine。
+宿主开发环境需要 CMake 3.20+、C/C++17 编译器、Node.js/npm 和 Python 3。宿主实测环境为 Linux x86-64。CMake 默认获取 Cocos 3.8.8 所需的 Boost 1.78 头文件。已有本地副本时，可传入 `-DCQJ_BOOST_INCLUDE=/path/to/boost_1_78_0`。
 
 ```sh
-git submodule update --init --depth 1 native/external/sources/quickjs-ng
+git submodule update --init --depth 1 upstream/cocos-engine native/external/sources/quickjs-ng
+npm ci --prefix tools
 cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release
 cmake --build build/host --parallel
 ctest --test-dir build/host --output-on-failure
 
-cmake -S . -B build/android -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24
-cmake --build build/android --target cqj_vm --parallel
-
-npm ci --prefix tools
-node tools/measure.mjs
-node tools/measure.mjs --check
+node tools/export.mjs examples/paddle build/games/paddle.cqj
+build/host/native/player/cqj-preview build/games/paddle.cqj build/paddle.ppm <<'EVENTS'
+pointer 28 100 1
+frame 0.016
+EVENTS
 ```
 
-测量脚本运行相同落子回放，验证两端的越界、占位、消除和计分，生成 build/measure/index.html、rules.jsc 和 sizes.json。直接打开 HTML 即可试玩。最后一条命令在静态库超预算时退出 1。复测 LTO 可另建 build/android-lto，在相同的 CMake 配置命令中追加 -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=ON，并通过 CQJ_ANDROID_BUILD 指定对应构建目录。
+预览器与 Android 共用场景加载、脚本、输入和像素渲染代码。上述命令加载实际导出包，移动挡板，推进一帧，然后把结果写为 PPM 图片。导出器、宿主和 Android 使用同一个 quickjs-ng 子模块提交；更新该依赖后应重新生成字节码。
 
-可在宿主单独构建无源码解析器的执行器，验证 Release 播放模式下的字节码兼容性。
+### 游戏项目接口
+
+在 `scene.json` 指定逻辑分辨率、有序的经典脚本列表，以及可选的精灵名到 PNG 文件的映射。
+
+```json
+{"width":160,"height":120,"scripts":["game.js"],"sprites":{"beacon":"beacon.png"}}
+```
+
+```js
+let x = 40;
+globalThis.scene = {
+    frame(dt) {
+        x = (x + dt * 20) % stage.width;
+        stage.rect(0, 0, stage.width, stage.height, 0x142939);
+        stage.sprite('beacon', x, 50);
+    },
+    pointer(px, py, down) { if (down) x = px; }
+};
+```
+
+`dt` 以秒计，单次更新上限为 0.1 秒。坐标原点为左上角。主指按下、拖动时 `down=true`，释放和取消时为 false。`new stage.Rect(x,y,w,h)` 创建 Cocos 原生矩形，支持 `contains(px,py)` 与可读写属性 `x`。引擎在脚本启动和每次回调后执行 Promise 待处理任务。当前的 `scene.json` 是本项目的导出格式，尚未接入 Creator 编辑器的场景序列化协议。
+
+### Android arm64
+
+使用 NDK r27d、Android 35 平台及 Build Tools 35。当前 Android 壳使用 NativeActivity，直接加载 APK 内的游戏包。打包脚本接受使用者自己的签名密钥。
 
 ```sh
-cmake -S . -B build/host-player -DCMAKE_BUILD_TYPE=Release -DCQJ_BYTECODE_ONLY=ON
-cmake --build build/host-player --target cqj-run --parallel
-CQJ_TEST_PLAYER="$PWD/build/host-player/cqj-run" node tools/measure.mjs
+cmake -S . -B build/android -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static
+cmake --build build/android --target cqj --parallel
+python tools/package-android.py build/games/paddle.cqj build/games/paddle.apk \
+  --app-id org.nanocqj.paddle --label "Ferry Light" \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
+  --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
+  --ndk "$ANDROID_NDK_HOME" --keystore /path/to/signing.keystore --alias mykey
 ```
 
-## 引擎边界
+## 当前实现与验证范围
 
-- tools/qjs-compile.c 生成单文件全局脚本字节码。编译失败保留上次成功产物。当前没有模块加载器。
-- native/vm.c 提供单次执行的最小原生入口，消费项目自带字节码，限制堆和栈，并排空待执行任务。持续运行的场景生命周期、游戏帧循环和 Cocos 对象绑定属于后续阶段。
-- upstream/cocos-engine 固定版本的 jswrapper 目录提供 napi 实现，可作为正式后端接入的结构参照。该版本没有 jsc 实现目录。quickjs-ng 对应版本提供 QJS_DISABLE_PARSER；没有可用于关闭 BigInt 的 CONFIG_BIGNUM 构建选项。
-- 包体核算区分三项：同一规则或场景资源、引擎已安装后的新增游戏下载量、玩家首次安装并进入可玩状态的总下载量。引擎预置的规则、绘制和音效逻辑应计入引擎一侧。若两端都可复用同一种紧凑资源格式，两端都应允许使用。
+- **Cocos 后端**。复用锁定提交的 `se::Value`、`se::State`、`RefCounter`、`HandleObject` 和 `cc::Rect`。QuickJS 后端管理上下文、转换函数参数与返回值，实现了一个原生类的构造、属性、类型检查和 GC 终结回调。完整 SWIG 自动绑定、Cocos 原生场景图与 Creator 工程兼容仍在开发范围内。
+- **游戏资源**。无图片时使用 CQJ1，将逻辑分辨率与字节码一起导出。含 PNG 时使用 CQJ2，离线解码 RGBA 并按图片选择原始像素或游程编码。播放器校验尺寸和段长，加载时解码一次，绘制时支持裁剪和透明混合。
+- **验证**。宿主测试从真实游戏包检查像素、动画、触摸、状态变化与微任务，并创建 100,000 个原生矩形验证构造、属性访问和释放路径。另有源码执行与原生函数注册测试。Android 构建关闭源码解析器，仅打包 arm64 原生库和游戏资源。
+- **开发边界**。当前渲染器是软件像素画布。音频、完整 JNI 业务桥、真机性能和大规模项目覆盖尚未验收。
 
-[上游 Cocos 原生绑定](https://github.com/cocos/cocos-engine/tree/411f98df047c25902f93440d4b22925c2fb65461/native/cocos/bindings/jswrapper) · [quickjs-ng 源码与构建选项](https://github.com/quickjs-ng/quickjs/tree/d7215b0ad3fc2c562e8317fd9bca058fd4863804)
+早期 `tools/measure.mjs` 和 `benchmarks/tiles` 保留作脚本编码实验。其可玩 H5 使用另一套示例规则。与原生导出游戏比较整包体积时，应另建玩法、素材和交互一致的基线，并分别记录冷安装和引擎复用后的下载量。旧的 450 KB 静态库预算可由 `node tools/measure.mjs --check` 单独检查。
