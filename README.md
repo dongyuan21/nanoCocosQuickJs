@@ -73,7 +73,9 @@ globalThis.scene = {
 
 ### 从 Creator 3.8 导出静态 2D 场景
 
-在 [示例清单](examples/layers/scene.json) 中，`scene` 指向 `assets/Layers.scene`，`sprites` 和 `spriteFrames` 指定独立 PNG 与 SpriteFrame UUID 的对应关系。导出器在构建时读取场景，在执行首个游戏脚本前创建原生节点。纯展示场景可以省略 `scripts`。`sceneNodes` 按需把 Creator 节点的序列化 `_id` 绑定为脚本别名，例如 `stage.nodes.pair`。未绑定的节点照常绘制。
+在 [示例清单](examples/layers/scene.json) 中，`scene` 指向 `assets/Layers.scene`。导出器遍历场景和清单中列出的预制体，按 SpriteFrame UUID 在项目的 `assets/` 目录及其子目录中查找 `.png.meta`，将实际引用的整张 PNG 打入包。同一文件供多个节点、场景和预制体使用时可以共享。移动图片时一并移动它的 `.meta` 即可保留引用。
+
+脚本动态调用 `setSprite(name)` 的图片仍通过 `sprites` 显式声明；已有 `spriteFrames` 映射优先。自动解析支持未裁剪、未旋转的独立 PNG。导出器在构建时读取场景，在执行首个游戏脚本前创建原生节点。纯展示场景可以省略 `scripts`。`sceneNodes` 按需把 Creator 节点的序列化 `_id` 绑定为脚本别名，例如 `stage.nodes.pair`。未绑定的节点照常绘制。
 
 支持 Creator 默认 2D 模板中的单个居中 Canvas、与清单逻辑分辨率一致的设计尺寸、默认边缘对齐 Widget 和全视口黑底正交相机。Canvas 中的普通节点支持平移、显隐和原尺寸 Sprite。子节点按 Creator 顺序绘制，中心锚点和向上的 Y 轴在导出时转换为播放器坐标。游戏脚本调用 `setPosition` 时使用播放器的父节点局部坐标，Y 向下。旋转、缩放、自定义活动组件、动态布局和嵌套预制体等超出首版范围的配置会产生导出错误。
 

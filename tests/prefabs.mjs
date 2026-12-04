@@ -8,9 +8,8 @@ const upstream = fileURLToPath(new URL('../upstream/cocos-engine/', import.meta.
 const file = 'editor/assets/default_prefab/ui/Sprite.prefab';
 const prefab = JSON.parse(execFileSync('git', ['-C',upstream,'show','HEAD:' + file], {encoding:'utf8'}));
 const uuid = prefab[4]._spriteFrame.__uuid__;
-const frames = new Map([[uuid,'icon']]);
-const sizes = new Map([['icon',{width:40,height:36}]]);
-const compile = data => prefabFactory(data,frames,sizes);
+const resolveFrame = id => id === uuid ? {key:'icon',width:40,height:36} : undefined;
+const compile = data => prefabFactory(data,resolveFrame);
 
 // Use the upstream template verbatim, including UUID, centered pivot and metadata.
 const make = new Function('return '+compile(prefab))();
@@ -49,7 +48,7 @@ for (const mutate of [
 const template = JSON.parse(execFileSync('git', ['-C',upstream,'show',
     'HEAD:editor/assets/default_file_content/scene/scene-2d.scene'], {encoding:'utf8'}));
 const sceneManifest = {width:960,height:640,sceneNodes:{canvas:template[2]._id}};
-const buildScene = data => sceneScript(data,sceneManifest,frames,sizes);
+const buildScene = data => sceneScript(data,sceneManifest,resolveFrame);
 const stage = {root:new TraceNode()};
 new Function('stage',buildScene(template))(stage);
 assert.deepEqual(stage.nodes.canvas.at,[480,320]);

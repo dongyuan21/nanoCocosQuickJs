@@ -5,14 +5,6 @@
   "scripts": [
     "game.js"
   ],
-  "sprites": {
-    "amber": "assets/amber.png",
-    "teal": "assets/teal.png"
-  },
-  "spriteFrames": {
-    "e35b1f60-0056-5312-bc71-4f5f75accde9@f9941": "amber",
-    "601c398e-6283-5674-a487-d259b3e732f8@f9941": "teal"
-  },
   "sceneNodes": {
     "pair": "97dd0dae-c5d5-5e9f-a657-760a34eb8590"
   }

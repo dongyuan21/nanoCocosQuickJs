@@ -1,6 +1,8 @@
 // Bundle classic game scripts in declaration order into a trusted CQJ package.
 import { readFile, writeFile, mkdtemp, mkdir, rename, rm, realpath } from 'node:fs/promises';
 import { dirname, resolve, join, relative, isAbsolute, sep } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { collectSprites } from './creator-images.mjs';
 import { deflateRawSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +25,8 @@ async function exportGame(projectDir, destination, compiler) {
     if (scene.sceneNodes !== undefined && (!hasScene || !scene.sceneNodes ||
         typeof scene.sceneNodes !== 'object' || Array.isArray(scene.sceneNodes)))
         throw Error('sceneNodes requires a scene and a map of aliases to Creator node IDs');
-    async function projectFile(name) {
-        const source = await realpath(resolve(root, name));
+    function projectFile(name) {
+        const source = realpathSync(resolve(root, name));
         const rel = relative(root, source);
         if (rel.startsWith('..' + sep) || rel === '..' || isAbsolute(rel))
             throw Error('file outside project: ' + name);
@@ -32,37 +34,31 @@ async function exportGame(projectDir, destination, compiler) {
     }
     const scripts = [];
     for (const name of scriptFiles)
-        scripts.push(await readFile(await projectFile(name), 'utf8'));
+        scripts.push(await readFile(projectFile(name), 'utf8'));
     if (!scripts.length) scripts.push('globalThis.scene={frame(){}};');
-    const sprites = [];
-    for (const [name,file] of Object.entries(scene.sprites ?? {}))
-        sprites.push([name,await readFile(await projectFile(file))]);
-    const resources = sprites.length ? packSprites(sprites) : Buffer.alloc(0);
+    const {entries:sprites, resolveFrame} = collectSprites(scene, projectFile);
     const prefabs = Object.entries(scene.prefabs ?? {});
     if (prefabs.length || hasScene) {
-        const sizes = new Map(sprites.map(([name, png]) => [name, {
-            width: png.readUInt32BE(16), height: png.readUInt32BE(20)
-        }]));
-        const frameMap = new Map(Object.entries(scene.spriteFrames ?? {}));
         const factories = prefabs.length ? ['stage.prefabs=Object.create(null);'] : [];
         for (const [name,file] of prefabs) {
             try {
-                const records = JSON.parse(await readFile(await projectFile(file), 'utf8'));
-                factories.push('stage.prefabs[' + JSON.stringify(name) + ']=' + prefabFactory(records, frameMap, sizes) + ';');
+                const records = JSON.parse(await readFile(projectFile(file), 'utf8'));
+                factories.push('stage.prefabs[' + JSON.stringify(name) + ']=' + prefabFactory(records, resolveFrame) + ';');
             } catch (error) {
                 throw Error(file + ': ' + error.message, {cause: error});
             }
         }
         if (hasScene) {
             try {
-                const records = JSON.parse(await readFile(await projectFile(scene.scene), 'utf8'));
-                factories.push(sceneScript(records, scene, frameMap, sizes));
+                const records = JSON.parse(await readFile(projectFile(scene.scene), 'utf8'));
+                factories.push(sceneScript(records, scene, resolveFrame));
             } catch (error) {
                 throw Error(scene.scene + ': ' + error.message, {cause: error});
             }
         }
         scripts.unshift(factories.join('\n'));
     }
+    const resources = sprites.length ? packSprites(sprites) : Buffer.alloc(0);
     const source = scripts.join('\n;\n');
     const directory = dirname(resolve(destination));
     await mkdir(directory, {recursive: true});

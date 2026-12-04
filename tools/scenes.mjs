@@ -2,7 +2,7 @@
 // and layout scaffold before replacing it with the player's viewport.
 import { nodeFactory } from './prefabs.mjs';
 
-export function sceneScript(records, manifest, frames, sizes) {
+export function sceneScript(records, manifest, resolveFrame) {
     function fail(node, reason) { throw Error((node?._name || node?.__type__ || 'scene') + ': ' + reason); }
     function read(ref, type) {
         const index = ref?.__id__;
@@ -85,6 +85,6 @@ export function sceneScript(records, manifest, frames, sizes) {
         _children:children.filter(ref => ref.__id__ !== cameraIndex),
         _components:canvas._components.filter(ref => read(ref) !== screen && !widgets.includes(read(ref)))
     };
-    const factory = nodeFactory(nodes, canvasRef, frames, sizes, bindings, camera._visibility);
+    const factory = nodeFactory(nodes, canvasRef, resolveFrame, bindings, camera._visibility);
     return (bindings.size ? 'stage.nodes=Object.create(null);' : '') + '(' + factory + ')(stage.root);';
 }

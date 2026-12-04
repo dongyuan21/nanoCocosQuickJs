@@ -45,6 +45,56 @@ with TemporaryDirectory() as temp:
     export(static)
     check_pair('frame 0\n',16,16)
 
+    # Discovery follows instantiated records. An unused PNG may be unreadable,
+    # yet adding its valid sidecar and moving used images must not change output.
+    original = package.read_bytes()
+    assets = static/'assets'
+    meta = json.loads((assets/'amber.png.meta').read_text())
+    unused = json.loads(json.dumps(meta).replace(meta['uuid'], '00000000-0000-4000-8000-000000000099'))
+    (assets/'unused.png.meta').write_text(json.dumps(unused))
+    (assets/'unused.png').write_bytes(b'not a PNG')
+    nested = assets/'textures'
+    nested.mkdir()
+    for suffix in ('.png','.png.meta'):
+        (assets/('amber'+suffix)).rename(nested/('renamed'+suffix))
+    export(static)
+    assert package.read_bytes() == original
+
+    # Duplicate used IDs fail deterministically and do not replace a good package.
+    duplicate = assets/'duplicate.png.meta'
+    duplicate.write_text(json.dumps(meta))
+    def reject(message):
+        result = run(['node',root/'tools/export.mjs',static,package,compiler],capture_output=True,text=True)
+        assert result.returncode and message in result.stderr, result.stderr
+        assert package.read_bytes() == original
+    reject('ambiguous SpriteFrame')
+    duplicate.unlink()
+    used_meta = nested/'renamed.png.meta'
+    meta['subMetas']['f9941']['userData']['rotated'] = True
+    used_meta.write_text(json.dumps(meta))
+    reject('untrimmed standalone PNG')
+    used_meta.unlink()
+    reject('missing PNG mapping')
+    meta['subMetas']['f9941']['userData']['rotated'] = False
+    used_meta.write_text(json.dumps(meta))
+
+    # A prefab and a scene can share an image also named explicitly by a script.
+    prefab = json.loads((root/'examples/paddle/Beacon.prefab').read_text())
+    prefab[4]['_spriteFrame']['__uuid__'] = meta['subMetas']['f9941']['uuid']
+    prefab[2]['_contentSize'].update(width=8,height=6)
+    (static/'marker.prefab').write_text(json.dumps(prefab))
+    mixed = dict(manifest, sprites={'s0':'assets/textures/renamed.png'},
+                 prefabs={'marker':'marker.prefab'}, scripts=['probe.js'])
+    (static/'scene.json').write_text(json.dumps(mixed))
+    (static/'probe.js').write_text('stage.prefabs.marker(stage.root);globalThis.scene={frame(){}};')
+    export(static)
+    packed = package.read_bytes()
+    resource_offset = 12 + int.from_bytes(packed[8:12],'little')
+    assert packed[resource_offset] == 2
+    assert play()(0,0) == 'e9a542'
+    (static/'scene.json').write_text(json.dumps(manifest))
+    export(static)
+
     # A rejected edit must leave the previously exported game playable.
     valid = package.read_bytes()
     scene_path = static/manifest['scene']

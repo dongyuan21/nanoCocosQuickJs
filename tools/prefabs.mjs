@@ -1,12 +1,12 @@
 // Translate the static, unscaled 2D subset of Creator 3.8's indexed prefab
 // records into construction calls. Only these calls ship in the bytecode.
-export function prefabFactory(records, frameMap, pngSizes) {
+export function prefabFactory(records, resolveFrame) {
     if (!Array.isArray(records) || records[0]?.__type__ !== 'cc.Prefab')
         throw Error('expected a Creator 3.8 cc.Prefab');
-    return nodeFactory(records, records[0].data, frameMap, pngSizes);
+    return nodeFactory(records, records[0].data, resolveFrame);
 }
 
-export function nodeFactory(records, rootRef, frameMap, pngSizes, bindings = new Map(), visibleLayers) {
+export function nodeFactory(records, rootRef, resolveFrame, bindings = new Map(), visibleLayers) {
     const fail = message => { throw Error(message); };
     const bound = new Set();
     const visited = new Set();
@@ -59,8 +59,7 @@ export function nodeFactory(records, rootRef, frameMap, pngSizes, bindings = new
         if (sprite && sprite._spriteFrame) {
             if (visibleLayers !== undefined && !(visibleLayers & node._layer))
                 fail(label + ': sprite layer is outside the Canvas camera visibility mask');
-            const key = frameMap.get(sprite._spriteFrame.__uuid__);
-            const size = pngSizes.get(key);
+            const size = resolveFrame(sprite._spriteFrame.__uuid__);
             if (!size) fail(label + ': missing PNG mapping for ' + sprite._spriteFrame.__uuid__);
             if (!ui || ui._contentSize?.width !== size.width || ui._contentSize?.height !== size.height)
                 fail(label + ': UITransform size must match the mapped standalone PNG');
@@ -74,7 +73,7 @@ export function nodeFactory(records, rootRef, frameMap, pngSizes, bindings = new
             if (Math.abs(left) > 16777216 || Math.abs(top) > 16777216) fail(label + ': anchor out of range');
             // Draw relative to the pivot; its offset must never move child nodes.
             const offset = left || top ? '.setPosition(' + left + ',' + top + ')' : '';
-            lines.push(name + '.child()' + offset + '.setSprite(' + JSON.stringify(key) + ');');
+            lines.push(name + '.child()' + offset + '.setSprite(' + JSON.stringify(size.key) + ');');
         }
         for (const child of node._children ?? []) visit(child, name, index, level + 1);
         return name;
