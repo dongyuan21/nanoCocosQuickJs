@@ -65,6 +65,19 @@ python tools/package-android.py build/games/paddle.cqj build/games/paddle.apk \
   --ndk "$ANDROID_NDK_HOME" --keystore /path/to/signing.keystore --alias mykey
 ```
 
+测试构建也提供 Android 命令行回放器。以下命令在已连接的 arm64 Android 设备或模拟器中执行同一个导出包，并取回一帧，方便将脚本、输入和渲染问题与窗口生命周期分开定位。
+
+```sh
+cmake --build build/android --target cqj-preview --parallel
+adb push build/android/native/player/cqj-preview /data/local/tmp/
+adb push examples/exports/paddle.cqj /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/cqj-preview
+adb shell 'echo "frame 0.1" | /data/local/tmp/cqj-preview /data/local/tmp/paddle.cqj /data/local/tmp/paddle.ppm'
+adb pull /data/local/tmp/paddle.ppm build/android-paddle.ppm
+```
+
+在 API 25 arm64 模拟环境中分别回放了两个示例。挡板的拖动与一帧更新、记忆游戏的倒计时与一次正确点按，均得到与 Linux 宿主逐字节一致的 PPM 输出。
+
 ## 当前实现与验证范围
 
 - **Cocos 后端**。复用锁定提交的 `se::Value`、`se::State`、`RefCounter`、`HandleObject` 和 `cc::Rect`。QuickJS 后端管理上下文、转换函数参数与返回值，实现了一个原生类的构造、属性、类型检查和 GC 终结回调。完整 SWIG 自动绑定、Cocos 原生场景图与 Creator 工程兼容仍在开发范围内。
