@@ -1,5 +1,6 @@
 """Check actual exported games, native input, animation, microtasks and class lifetimes."""
 import json
+import shutil
 from pathlib import Path
 from subprocess import run
 import sys
@@ -21,6 +22,39 @@ with TemporaryDirectory() as temp:
             offset = 3*(y*width+x)
             return pixels[offset:offset+3].hex()
         return pixel
+
+    export(root/'examples/layers')
+    def check_pair(events, left, top):
+        pixel = play(events)
+        for y in range(48):
+            for x in range(64):
+                color = '000000'
+                if left <= x < left+8 and top <= y < top+6:
+                    color = 'e9a542'
+                if left+4 <= x < left+10 and top+1 <= y < top+7:
+                    color = '37b4ba'
+                assert pixel(x,y) == color, (x,y,color,pixel(x,y))
+    check_pair('',16,16)
+    check_pair('pointer 40 32 1\nframe 0\n',40,32)
+
+    static = temp/'static'
+    shutil.copytree(root/'examples/layers', static)
+    manifest = json.loads((static/'scene.json').read_text())
+    del manifest['scripts'], manifest['sceneNodes']
+    (static/'scene.json').write_text(json.dumps(manifest))
+    export(static)
+    check_pair('frame 0\n',16,16)
+
+    # A rejected edit must leave the previously exported game playable.
+    valid = package.read_bytes()
+    scene_path = static/manifest['scene']
+    records = json.loads(scene_path.read_text())
+    camera = next(item for item in records if item['__type__'] == 'cc.Camera')
+    camera['_projection'] = 1
+    scene_path.write_text(json.dumps(records))
+    rejected = run(['node',root/'tools/export.mjs',static,package,compiler],capture_output=True,text=True)
+    assert rejected.returncode and 'Layers.scene: Camera:' in rejected.stderr
+    assert package.read_bytes() == valid
 
     export(root/'examples/paddle')
     assert play()(80,103) == '63debf'

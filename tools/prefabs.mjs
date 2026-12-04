@@ -1,9 +1,14 @@
 // Translate the static, unscaled 2D subset of Creator 3.8's indexed prefab
 // records into construction calls. Only these calls ship in the bytecode.
 export function prefabFactory(records, frameMap, pngSizes) {
-    const fail = message => { throw Error(message); };
     if (!Array.isArray(records) || records[0]?.__type__ !== 'cc.Prefab')
-        fail('expected a Creator 3.8 cc.Prefab');
+        throw Error('expected a Creator 3.8 cc.Prefab');
+    return nodeFactory(records, records[0].data, frameMap, pngSizes);
+}
+
+export function nodeFactory(records, rootRef, frameMap, pngSizes, bindings = new Map(), visibleLayers) {
+    const fail = message => { throw Error(message); };
+    const bound = new Set();
     const visited = new Set();
     const lines = [];
     function record(ref, type) {
@@ -35,6 +40,11 @@ export function prefabFactory(records, frameMap, pngSizes) {
         const x = scalar(pos.x, 0), y = -scalar(pos.y, 0);
         const name = 'n' + index;
         if (parentIndex !== null) lines.push('const ' + name + '=' + parent + '.child();');
+        if (bindings.has(node._id)) {
+            if (bound.has(node._id)) fail(label + ': duplicate bound node ID ' + node._id);
+            bound.add(node._id);
+            lines.push('stage.nodes[' + JSON.stringify(bindings.get(node._id)) + ']=' + name + ';');
+        }
         if (x || y) lines.push(name + '.setPosition(' + x + ',' + y + ');');
         if (node._active === false) lines.push(name + '.setVisible(false);');
         let ui, sprite;
@@ -47,6 +57,8 @@ export function prefabFactory(records, frameMap, pngSizes) {
             else fail(label + ': unsupported or duplicate ' + component.__type__);
         }
         if (sprite && sprite._spriteFrame) {
+            if (visibleLayers !== undefined && !(visibleLayers & node._layer))
+                fail(label + ': sprite layer is outside the Canvas camera visibility mask');
             const key = frameMap.get(sprite._spriteFrame.__uuid__);
             const size = pngSizes.get(key);
             if (!size) fail(label + ': missing PNG mapping for ' + sprite._spriteFrame.__uuid__);
@@ -67,7 +79,10 @@ export function prefabFactory(records, frameMap, pngSizes) {
         for (const child of node._children ?? []) visit(child, name, index, level + 1);
         return name;
     }
-    const root = visit(records[0].data, 'parent', null, 1);
+    const root = visit(rootRef, 'parent', null, 1);
+    for (const [id, alias] of bindings) {
+        if (!bound.has(id)) fail('sceneNodes.' + alias + ': node ID not found in Canvas: ' + id);
+    }
     return '(parent)=>{const ' + root + '=parent.child();try{' + lines.join('') +
            'return ' + root + '}catch(error){' + root + '.setParent(null);throw error}}';
 }

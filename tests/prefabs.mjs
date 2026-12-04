@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { sceneScript } from '../tools/scenes.mjs';
 import { prefabFactory } from '../tools/prefabs.mjs';
 
 const upstream = fileURLToPath(new URL('../upstream/cocos-engine/', import.meta.url));
@@ -42,4 +43,27 @@ for (const mutate of [
     const copy=structuredClone(prefab);
     mutate(copy);
     assert.throws(()=>compile(copy));
+}
+
+// Import the complete, unmodified Creator 3.8 two-dimensional scene scaffold.
+const template = JSON.parse(execFileSync('git', ['-C',upstream,'show',
+    'HEAD:editor/assets/default_file_content/scene/scene-2d.scene'], {encoding:'utf8'}));
+const sceneManifest = {width:960,height:640,sceneNodes:{canvas:template[2]._id}};
+const buildScene = data => sceneScript(data,sceneManifest,frames,sizes);
+const stage = {root:new TraceNode()};
+new Function('stage',buildScene(template))(stage);
+assert.deepEqual(stage.nodes.canvas.at,[480,320]);
+assert.equal(stage.nodes.canvas.children.length,0);
+for (const [change, expected] of [
+    [p => { p[2]._lscale.x=2; }, /Canvas.*scale/],
+    [p => { p[2]._lpos.x=12; }, /Canvas.*centered/],
+    [p => { p[4]._projection=1; }, /Camera.*orthographic/],
+    [p => { p[7]._left=12; }, /Canvas.*Widget/],
+    [p => { p[2]._components.push({__id__:p.length}); p.push({__type__:'cc.Mask',node:{__id__:2}}); }, /Canvas.*cc.Mask/],
+    [p => { p[2]._id='other'; }, /node ID not found/],
+    [p => { p[1]._children.push({__id__:3}); }, /single screen-space Canvas/]
+]) {
+    const copy=structuredClone(template);
+    change(copy);
+    assert.throws(()=>buildScene(copy),expected);
 }

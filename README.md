@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | [Signal Garden](examples/exports/signal.cqj) · [项目](examples/signal) | 看完闪烁顺序再依次点按 | Cocos 原生矩形实例、触摸命中、状态切换 |
 | [Ferry Light](examples/exports/paddle.cqj) · [项目](examples/paddle) | 按住并左右拖动挡板接住光点 | 按时间更新、连续输入、原生父子节点、Creator 预制体、透明 PNG |
+| [Layers](examples/exports/layers.cqj) · [场景与源码](examples/layers) | 点按或拖动，移动两枚重叠精灵 | Creator 场景导入、锚点、遮挡顺序、节点绑定 |
 
 ## 构建与导出
 
@@ -68,7 +69,21 @@ globalThis.scene = {
 
 `child()` 返回新节点。`setPosition(x,y)` 设置本地位置，`setRect(w,h,rgb)` 和 `setSprite(name)` 设置节点的绘制内容。父节点先绘制，同一父节点下按子节点顺序绘制，`setSiblingIndex(i)` 可调整该顺序。`setVisible(false)` 隐藏整棵子树，`setParent(null)` 可摘下节点并保留脚本引用，重新挂载时保留本地位置。树深上限为 128 层，包含根节点。使用场景图后每帧清屏，执行 `frame` 回调与微任务，再绘制节点。
 
-[挡板示例的清单](examples/paddle/scene.json) 用 `prefabs` 声明 Creator 3.8 的 `.prefab` 文件，用 `spriteFrames` 把帧 UUID 映射到已声明的独立 PNG。脚本调用 `stage.prefabs.beacon(parent)` 即可实例化。导出器将静态节点层级、位置、激活状态、UI 锚点和原尺寸普通 Sprite 转为字节码；原始预制体 JSON 不进入游戏包。当前仅支持平移，旋转、缩放、切片精灵、自定义活动组件与嵌套预制体等输入会导致导出失败。完整 Creator 工程和 `.scene` 导入仍待实现。
+[挡板示例的清单](examples/paddle/scene.json) 用 `prefabs` 声明 Creator 3.8 的 `.prefab` 文件，用 `spriteFrames` 把帧 UUID 映射到已声明的独立 PNG。脚本调用 `stage.prefabs.beacon(parent)` 即可实例化。导出器将静态节点层级、位置、激活状态、UI 锚点和原尺寸普通 Sprite 转为字节码；原始预制体 JSON 不进入游戏包。当前仅支持平移，旋转、缩放、切片精灵、自定义活动组件与嵌套预制体等输入会导致导出失败。
+
+### 从 Creator 3.8 导出静态 2D 场景
+
+在 [示例清单](examples/layers/scene.json) 中，`scene` 指向 `assets/Layers.scene`，`sprites` 和 `spriteFrames` 指定独立 PNG 与 SpriteFrame UUID 的对应关系。导出器在构建时读取场景，在执行首个游戏脚本前创建原生节点。纯展示场景可以省略 `scripts`。`sceneNodes` 按需把 Creator 节点的序列化 `_id` 绑定为脚本别名，例如 `stage.nodes.pair`。未绑定的节点照常绘制。
+
+支持 Creator 默认 2D 模板中的单个居中 Canvas、与清单逻辑分辨率一致的设计尺寸、默认边缘对齐 Widget 和全视口黑底正交相机。Canvas 中的普通节点支持平移、显隐和原尺寸 Sprite。子节点按 Creator 顺序绘制，中心锚点和向上的 Y 轴在导出时转换为播放器坐标。游戏脚本调用 `setPosition` 时使用播放器的父节点局部坐标，Y 向下。旋转、缩放、自定义活动组件、动态布局和嵌套预制体等超出首版范围的配置会产生导出错误。
+
+```sh
+node tools/export.mjs examples/layers build/games/layers.cqj
+build/host/native/player/cqj-preview build/games/layers.cqj build/layers.ppm <<'EVENTS'
+pointer 40 32 1
+frame 0
+EVENTS
+```
 
 ### Android arm64
 

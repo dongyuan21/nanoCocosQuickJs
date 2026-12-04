@@ -4,6 +4,7 @@ import { dirname, resolve, join, relative, isAbsolute, sep } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { sceneScript } from './scenes.mjs';
 import { prefabFactory } from './prefabs.mjs';
 import { packSprites } from './sprites.mjs';
 import { minify } from 'terser';
@@ -13,7 +14,15 @@ async function exportGame(projectDir, destination, compiler) {
     const scene = JSON.parse(await readFile(join(root, 'scene.json'), 'utf8'));
     if (![scene.width, scene.height].every(n => Number.isInteger(n) && n > 0 && n <= 1024))
         throw Error('width and height must be integers in [1, 1024]');
-    if (!Array.isArray(scene.scripts) || !scene.scripts.length) throw Error('scripts must list at least one file');
+    const hasScene = scene.scene !== undefined;
+    if (hasScene && (typeof scene.scene !== 'string' || !scene.scene.length))
+        throw Error('scene must name a Creator .scene file');
+    const scriptFiles = scene.scripts === undefined && hasScene ? [] : scene.scripts;
+    if (!Array.isArray(scriptFiles) || (!scriptFiles.length && !hasScene))
+        throw Error('scripts must list at least one file for a script-only project');
+    if (scene.sceneNodes !== undefined && (!hasScene || !scene.sceneNodes ||
+        typeof scene.sceneNodes !== 'object' || Array.isArray(scene.sceneNodes)))
+        throw Error('sceneNodes requires a scene and a map of aliases to Creator node IDs');
     async function projectFile(name) {
         const source = await realpath(resolve(root, name));
         const rel = relative(root, source);
@@ -22,25 +31,34 @@ async function exportGame(projectDir, destination, compiler) {
         return source;
     }
     const scripts = [];
-    for (const name of scene.scripts)
+    for (const name of scriptFiles)
         scripts.push(await readFile(await projectFile(name), 'utf8'));
+    if (!scripts.length) scripts.push('globalThis.scene={frame(){}};');
     const sprites = [];
     for (const [name,file] of Object.entries(scene.sprites ?? {}))
         sprites.push([name,await readFile(await projectFile(file))]);
     const resources = sprites.length ? packSprites(sprites) : Buffer.alloc(0);
     const prefabs = Object.entries(scene.prefabs ?? {});
-    if (prefabs.length) {
+    if (prefabs.length || hasScene) {
         const sizes = new Map(sprites.map(([name, png]) => [name, {
             width: png.readUInt32BE(16), height: png.readUInt32BE(20)
         }]));
         const frameMap = new Map(Object.entries(scene.spriteFrames ?? {}));
-        const factories = ['stage.prefabs=Object.create(null);'];
+        const factories = prefabs.length ? ['stage.prefabs=Object.create(null);'] : [];
         for (const [name,file] of prefabs) {
             try {
                 const records = JSON.parse(await readFile(await projectFile(file), 'utf8'));
                 factories.push('stage.prefabs[' + JSON.stringify(name) + ']=' + prefabFactory(records, frameMap, sizes) + ';');
             } catch (error) {
                 throw Error(file + ': ' + error.message, {cause: error});
+            }
+        }
+        if (hasScene) {
+            try {
+                const records = JSON.parse(await readFile(await projectFile(scene.scene), 'utf8'));
+                factories.push(sceneScript(records, scene, frameMap, sizes));
+            } catch (error) {
+                throw Error(scene.scene + ': ' + error.message, {cause: error});
             }
         }
         scripts.unshift(factories.join('\n'));
