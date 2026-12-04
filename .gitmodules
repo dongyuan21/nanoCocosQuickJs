@@ -1,0 +1,6 @@
+[submodule "quickjs-ng"]
+	path = native/external/sources/quickjs-ng
+	url = https://github.com/quickjs-ng/quickjs.git
+[submodule "cocos-engine"]
+	path = upstream/cocos-engine
+	url = https://github.com/cocos/cocos-engine.git

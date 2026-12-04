@@ -1,0 +1,8 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>泊格</title><style>
+body{font:1rem system-ui;background:#fbf5e6;color:#183e46;max-width:24rem;margin:5vh auto;padding:0 1rem}
+#board{display:grid;grid-template-columns:repeat(8,1fr);gap:2px}
+#board button{aspect-ratio:1;border:0;border-radius:12%;background:#cee3d7}
+#board .tile, #next i.on{background:#11786b}
+#next{display:inline-grid;grid-template-columns:repeat(2,.8rem);gap:1px;vertical-align:middle}
+#next i{height:.8rem}button{cursor:pointer}p{line-height:1.55}
+</style><main><h1>泊格</h1><p>点格子放下手中的拼块。填满 2 × 2 的方阵即可消除，每格计一分。</p><p>手中的拼块 <span id="next"></span>　得分 <output id="score">0</output></p><div id="board"></div><p id="status" aria-live="polite"></p><button id="restart">重新开始</button></main><script>/* GAME */</script></html>
