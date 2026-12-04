@@ -95,6 +95,13 @@ adb pull /data/local/tmp/paddle.ppm build/android-paddle.ppm
 
 在 API 25 arm64 模拟器的命令行播放器中回放了两个导出包。使用预制体的挡板游戏接收拖动并推进一帧，使用直接绘制接口的记忆游戏经过倒计时和一次正确点按。两次输出的 PPM 均与相同输入下的 Linux 宿主结果逐字节一致。
 
+安装上面的挡板 APK 后，在已解锁、使用默认显示颜色的设备上可重跑窗口输入检查。测试从 NativeActivity 截屏中定位挡板，向左拖动一个挡板宽度，并检查后续截屏中的新位置。
+
+```sh
+adb install -r build/games/paddle.apk
+python tests/android-paddle.py
+```
+
 ## 当前实现与验证范围
 
 - **Cocos 后端**。复用锁定提交的 `se::Value`、`se::State`、`RefCounter`、`HandleObject` 和 `cc::Rect`。QuickJS 后端管理上下文、转换函数参数与返回值，实现了一个原生类的构造、属性、类型检查和 GC 终结回调。原生场景图直接使用同一提交的 `cc::Node` 管理节点归属、兄弟顺序和世界坐标。本播放器在构建目录中裁掉 Node 的私有 JS 共享视图与 3D Scene 检查，并选择 Vec3 标量实现。完整 SWIG 自动绑定仍待实现。
