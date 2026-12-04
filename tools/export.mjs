@@ -1,6 +1,7 @@
-// Bundle classic game scripts in declaration order into a trusted CQJ1 package.
+// Bundle classic game scripts in declaration order into a trusted CQJ package.
 import { readFile, writeFile, mkdtemp, mkdir, rename, rm, realpath } from 'node:fs/promises';
 import { dirname, resolve, join, relative, isAbsolute, sep } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { prefabFactory } from './prefabs.mjs';
@@ -44,23 +45,44 @@ async function exportGame(projectDir, destination, compiler) {
         }
         scripts.unshift(factories.join('\n'));
     }
-    const {code} = await minify(scripts.join('\n;\n'), {toplevel: true});
+    const source = scripts.join('\n;\n');
     const directory = dirname(resolve(destination));
     await mkdir(directory, {recursive: true});
     const temp = await mkdtemp(join(directory, '.cqj-export-'));
     try {
-        await writeFile(join(temp, 'bundle.js'), code);
-        execFileSync(compiler, [join(temp, 'bundle.js'), join(temp, 'bundle.jsc')], {stdio: 'inherit'});
-        const bytecode = await readFile(join(temp, 'bundle.jsc'));
-        if (bytecode.length > 4 * 1024 * 1024) throw Error('bytecode exceeds player limit');
-        const header = Buffer.alloc(12);
-        header.write(sprites.length ? 'CQJ2' : 'CQJ1');
-        header.writeUInt16LE(scene.width, 4);
-        header.writeUInt16LE(scene.height, 6);
-        header.writeUInt32LE(bytecode.length, 8);
-        await writeFile(join(temp, 'game.cqj'), Buffer.concat([header, bytecode, resources]));
+        const input = join(temp, 'bundle.js');
+        const output = join(temp, 'bundle.jsc');
+        let best;
+        // Source-level rewrites can expand QuickJS bytecode. Measure both results
+        // with the same resource bytes and ZIP compression used by Android.
+        for (const compress of [true, false]) {
+            const {code} = await minify(source, {toplevel: true, compress});
+            await writeFile(input, code);
+            try {
+                execFileSync(compiler, [input, output], {stdio: 'inherit'});
+            } catch (error) {
+                if (best && error.status > 0) continue;
+                throw error;
+            }
+            const bytecode = await readFile(output);
+            if (bytecode.length > 4 * 1024 * 1024) continue;
+            const header = Buffer.alloc(12);
+            header.write(sprites.length ? 'CQJ2' : 'CQJ1');
+            header.writeUInt16LE(scene.width, 4);
+            header.writeUInt16LE(scene.height, 6);
+            header.writeUInt32LE(bytecode.length, 8);
+            const bytes = Buffer.concat([header, bytecode, resources]);
+            if (best && bytes.length > best.bytes.length) continue;
+            const packedSize = deflateRawSync(bytes, {level: 9}).length;
+            if (!best || (packedSize <= best.packedSize &&
+                (bytes.length < best.bytes.length || packedSize < best.packedSize))) {
+                best = {bytes, packedSize};
+            }
+        }
+        if (!best) throw Error('bytecode exceeds player limit');
+        await writeFile(join(temp, 'game.cqj'), best.bytes);
         await rename(join(temp, 'game.cqj'), destination);
-        console.log(destination + ' (' + (header.length + bytecode.length + resources.length) + ' bytes)');
+        console.log(destination + ' (' + best.bytes.length + ' bytes)');
     } finally {
         await rm(temp, {recursive: true, force: true});
     }

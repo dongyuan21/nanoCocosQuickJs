@@ -61,7 +61,8 @@ export function prefabFactory(records, frameMap, pngSizes) {
             const top = -(1 - scalar(ui._anchorPoint?.y, .5)) * size.height;
             if (Math.abs(left) > 16777216 || Math.abs(top) > 16777216) fail(label + ': anchor out of range');
             // Draw relative to the pivot; its offset must never move child nodes.
-            lines.push(name + '.child().setPosition(' + left + ',' + top + ').setSprite(' + JSON.stringify(key) + ');');
+            const offset = left || top ? '.setPosition(' + left + ',' + top + ')' : '';
+            lines.push(name + '.child()' + offset + '.setSprite(' + JSON.stringify(key) + ');');
         }
         for (const child of node._children ?? []) visit(child, name, index, level + 1);
         return name;
