@@ -1,0 +1,12 @@
+{
+  "width": 64,
+  "height": 48,
+  "scene": "assets/Twins.scene",
+  "scripts": [
+    "game.js"
+  ],
+  "sceneNodes": {
+    "left": "a863b9bc-e3ab-53ec-b9cb-4fe1a6562377",
+    "right": "7767ef2f-84d0-5060-ad55-2b3da4bf20e9"
+  }
+}

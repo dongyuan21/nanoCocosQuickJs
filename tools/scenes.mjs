@@ -1,8 +1,9 @@
 // Import a fixed-resolution screen-space Canvas. Validate the editor's camera
 // and layout scaffold before replacing it with the player's viewport.
+import { sceneInstances } from './scene-instances.mjs';
 import { nodeFactory } from './prefabs.mjs';
 
-export function sceneScript(records, manifest, resolveFrame) {
+export function sceneScript(records, manifest, resolveFrame, projectFile) {
     function fail(node, reason) { throw Error((node?._name || node?.__type__ || 'scene') + ': ' + reason); }
     function read(ref, type) {
         const index = ref?.__id__;
@@ -31,6 +32,8 @@ export function sceneScript(records, manifest, resolveFrame) {
         throw Error('expected a Creator 3.8 cc.SceneAsset');
     const rootRef = records[0].scene;
     const root = read(rootRef, 'cc.Scene');
+    const rootInfo = root._prefab && read(root._prefab, 'cc.PrefabInfo');
+    if (rootInfo?.targetOverrides?.length || rootInfo?.instance) fail(root, 'scene-level target overrides are unsupported');
     const rootComponents = components(root, rootRef.__id__);
     if (rootComponents.length) fail(root, 'unsupported scene component ' + rootComponents[0].__type__);
     if (root._parent || root._active === false || root._children?.length !== 1 ||
@@ -85,6 +88,9 @@ export function sceneScript(records, manifest, resolveFrame) {
         _children:children.filter(ref => ref.__id__ !== cameraIndex),
         _components:canvas._components.filter(ref => read(ref) !== screen && !widgets.includes(read(ref)))
     };
-    const factory = nodeFactory(nodes, canvasRef, resolveFrame, bindings, camera._visibility);
-    return (bindings.size ? 'stage.nodes=Object.create(null);' : '') + '(' + factory + ')(stage.root);';
+    const instances = sceneInstances(projectFile, resolveFrame, camera._visibility);
+    const factory = nodeFactory(nodes, canvasRef, resolveFrame, bindings, camera._visibility, instances);
+    const setup = bindings.size ? 'stage.nodes=Object.create(null);' : '';
+    const mount = setup + '(' + factory + ')(stage.root);';
+    return instances.declarations.length ? '(()=>{' + instances.declarations.join('') + mount + '})();' : mount;
 }

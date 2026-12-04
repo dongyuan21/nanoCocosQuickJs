@@ -6,7 +6,7 @@ export function prefabFactory(records, resolveFrame) {
     return nodeFactory(records, records[0].data, resolveFrame);
 }
 
-export function nodeFactory(records, rootRef, resolveFrame, bindings = new Map(), visibleLayers) {
+export function nodeFactory(records, rootRef, resolveFrame, bindings = new Map(), visibleLayers, options = {}) {
     const fail = message => { throw Error(message); };
     const bound = new Set();
     const visited = new Set();
@@ -31,20 +31,30 @@ export function nodeFactory(records, rootRef, resolveFrame, bindings = new Map()
         visited.add(index);
         if ((node._parent?.__id__ ?? null) !== parentIndex) fail(label + ': inconsistent parent');
         const info = node._prefab && record(node._prefab, 'cc.PrefabInfo');
-        if (info?.instance || info?.targetOverrides?.length || info?.nestedPrefabInstanceRoots?.length)
-            fail(label + ': nested prefab instances are unsupported');
+        const name = 'n' + index;
+        function bind(id) {
+            if (!bindings.has(id)) return;
+            if (bound.has(id)) fail(label + ': duplicate bound node ID ' + id);
+            bound.add(id);
+            lines.push('stage.nodes[' + JSON.stringify(bindings.get(id)) + ']=' + name + ';');
+        }
+        if (options.measure) options.measure(level);
+        if (info?.targetOverrides?.length || info?.nestedPrefabInstanceRoots?.length)
+            fail(label + ': nested prefab or target overrides are unsupported');
+        if (info?.instance) {
+            if (!options.instance || parentIndex === null) fail(label + ': nested prefab instances are unsupported');
+            const instance = options.instance(info, node, index, record, level);
+            lines.push('const ' + name + '=' + instance.factory + '(' + parent + ')' + instance.settings + ';');
+            bind(node._id || instance.id);
+            return name;
+        }
         const pos = node._lpos ?? {}, rot = node._lrot ?? {}, scale = node._lscale ?? {};
         if ((pos.z ?? 0) !== 0 || ['x','y','z'].some(k => (rot[k] ?? 0) !== 0 ||
             (scale[k] ?? 1) !== 1) || Math.abs(rot.w ?? 1) !== 1)
             fail(label + ': only untranslated Z, identity rotation and unit scale are supported');
         const x = scalar(pos.x, 0), y = -scalar(pos.y, 0);
-        const name = 'n' + index;
         if (parentIndex !== null) lines.push('const ' + name + '=' + parent + '.child();');
-        if (bindings.has(node._id)) {
-            if (bound.has(node._id)) fail(label + ': duplicate bound node ID ' + node._id);
-            bound.add(node._id);
-            lines.push('stage.nodes[' + JSON.stringify(bindings.get(node._id)) + ']=' + name + ';');
-        }
+        bind(node._id);
         if (x || y) lines.push(name + '.setPosition(' + x + ',' + y + ');');
         if (node._active === false) lines.push(name + '.setVisible(false);');
         let ui, sprite;

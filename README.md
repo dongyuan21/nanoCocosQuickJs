@@ -9,6 +9,7 @@
 | [Signal Garden](examples/exports/signal.cqj) · [项目](examples/signal) | 看完闪烁顺序再依次点按 | Cocos 原生矩形实例、触摸命中、状态切换 |
 | [Ferry Light](examples/exports/paddle.cqj) · [项目](examples/paddle) | 按住并左右拖动挡板接住光点 | 按时间更新、连续输入、原生父子节点、Creator 预制体、透明 PNG |
 | [Layers](examples/exports/layers.cqj) · [场景与源码](examples/layers) | 点按或拖动，移动两枚重叠精灵 | Creator 场景导入、锚点、遮挡顺序、节点绑定 |
+| [Twins](examples/exports/instances.cqj) · [场景与预制体](examples/instances) | 松手显示第二枚标记，从各自所在半区拖动 | 在场景中放置同一预制体两次、实例覆盖和资源共享 |
 
 ## 构建与导出
 
@@ -86,6 +87,12 @@ pointer 40 32 1
 frame 0
 EVENTS
 ```
+
+### 在场景里放置预制体
+
+[Twins](examples/instances) 的 Canvas 下放有两个 Marker 实例。导出器从 `cc.PrefabInfo.asset` 读取 UUID，在 `assets/` 下匹配 `.prefab.meta`，再加载对应的 `.prefab`。场景实例可以直接引用预制体文件，无需将它列入脚本使用的 `prefabs` 清单。同一场景内同一资产的节点创建代码只生成一次，播放器为每次放置创建独立节点。SpriteFrame 继续通过已有的资源收集流程共享。
+
+当前支持实例根节点的本地二维位置、显隐覆盖和名称记录，按 Creator 的覆盖列表顺序应用，缺省值来自预制体。使用清单中的 `sceneNodes` 绑定各实例的根节点 ID，脚本可独立移动或显示它们。子节点和组件属性覆盖、挂载或移除组件、预制体内部再嵌套预制体仍待支持；遇到这些配置会在导出阶段报错。
 
 ### Android arm64
 

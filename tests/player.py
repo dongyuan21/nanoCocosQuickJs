@@ -23,6 +23,64 @@ with TemporaryDirectory() as temp:
             return pixels[offset:offset+3].hex()
         return pixel
 
+    export(root/'examples/instances')
+    twins = package.read_bytes()
+    # CQJ2 sprite table contains exactly one image for both instances.
+    assert twins[12 + int.from_bytes(twins[8:12],'little')] == 1
+    def markers(events, *origins):
+        pixel = play(events)
+        for y in range(48):
+            for x in range(64):
+                visible = any(px <= x < px+6 and py <= y < py+6 for px,py in origins)
+                assert pixel(x,y) == ('37b4ba' if visible else '000000'), (x,y,origins)
+    release = 'pointer 8 8 0\nframe 0\n'
+    left_drag = 'pointer 12 10 1\npointer 34 5 1\nframe 0\n'
+    markers('',(8,8))
+    markers(release,(8,8),(40,16))
+    markers(release+left_drag,(34,5),(40,16))
+    markers(release+left_drag+release+'pointer 52 30 1\nframe 0\n',(34,5),(52,30))
+
+    # Edits to the template propagate to every instance that inherits a property.
+    instance_project = temp/'instances'
+    shutil.copytree(root/'examples/instances',instance_project)
+    instance_scene = instance_project/'assets/Twins.scene'
+    linked = json.loads(instance_scene.read_text())
+    placements = [n for n in linked if n['__type__'] == 'cc.PrefabInstance']
+    placements[0]['propertyOverrides'].pop(0)
+    instance_scene.write_text(json.dumps(linked))
+    export(instance_project)
+    markers('',(35,20))  # Canvas center plus the template's (3,4) local offset.
+    last_good = package.read_bytes()
+    def reject_instance(message):
+        result = run(['node',root/'tools/export.mjs',instance_project,package,compiler],
+                     capture_output=True,text=True)
+        assert result.returncode and message in result.stderr, result.stderr
+        assert package.read_bytes() == last_good
+    info = placements[1]
+    prop = linked[info['propertyOverrides'][0]['__id__']]
+    prop['propertyPath'] = ['_lscale']
+    instance_scene.write_text(json.dumps(linked))
+    reject_instance('unsupported property override')
+    prop['propertyPath'] = ['position']
+    target = linked[prop['targetInfo']['__id__']]
+    original_id = target['localID']
+    target['localID'] = ['unknown-child']
+    instance_scene.write_text(json.dumps(linked))
+    reject_instance('only overrides on the prefab root')
+    target['localID'] = original_id
+    info['mountedChildren'] = [{'__id__':0}]
+    instance_scene.write_text(json.dumps(linked))
+    reject_instance('mounted children/components')
+    info['mountedChildren'] = []
+    instance_scene.write_text(json.dumps(linked))
+    sidecar = instance_project/'assets/Marker.prefab.meta'
+    copied = instance_project/'assets/Duplicate.prefab.meta'
+    shutil.copyfile(sidecar, copied)
+    reject_instance('ambiguous prefab UUID')
+    copied.unlink()
+    sidecar.unlink()
+    reject_instance('missing prefab UUID')
+
     export(root/'examples/layers')
     def check_pair(events, left, top):
         pixel = play(events)

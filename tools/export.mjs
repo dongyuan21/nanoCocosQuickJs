@@ -51,7 +51,7 @@ async function exportGame(projectDir, destination, compiler) {
         if (hasScene) {
             try {
                 const records = JSON.parse(await readFile(projectFile(scene.scene), 'utf8'));
-                factories.push(sceneScript(records, scene, resolveFrame));
+                factories.push(sceneScript(records, scene, resolveFrame, projectFile));
             } catch (error) {
                 throw Error(scene.scene + ': ' + error.message, {cause: error});
             }

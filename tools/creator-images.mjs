@@ -5,25 +5,31 @@ import { join } from 'node:path';
 
 function indexFrames(directory) {
     const frames = new Map();
+    visitMetadata(directory, '.png.meta', (path, meta) => {
+        if (meta?.importer !== 'image') return;
+        for (const sub of Object.values(meta.subMetas ?? {})) {
+            if (sub?.importer !== 'sprite-frame' || typeof sub.uuid !== 'string') continue;
+            const matches = frames.get(sub.uuid) ?? [];
+            matches.push({file:path.slice(0,-5), data:sub.userData, meta});
+            frames.set(sub.uuid, matches);
+        }
+    });
+    return frames;
+}
+
+export function visitMetadata(directory, suffix, accept) {
     function visit(dir) {
         for (const entry of readdirSync(dir, {withFileTypes:true})) {
             const path = join(dir, entry.name);
             if (entry.isDirectory()) { visit(path); continue; }
-            if (!entry.isFile() || !/\.png\.meta$/i.test(entry.name)) continue;
+            if (!entry.isFile() || !entry.name.toLowerCase().endsWith(suffix)) continue;
             let meta;
             try { meta = JSON.parse(readFileSync(path, 'utf8')); }
             catch (error) { throw Error(path + ': ' + error.message); }
-            if (meta?.importer !== 'image') continue;
-            for (const sub of Object.values(meta.subMetas ?? {})) {
-                if (sub?.importer !== 'sprite-frame' || typeof sub.uuid !== 'string') continue;
-                const matches = frames.get(sub.uuid) ?? [];
-                matches.push({file:path.slice(0,-5), data:sub.userData, meta});
-                frames.set(sub.uuid, matches);
-            }
+            accept(path, meta);
         }
     }
     visit(directory);
-    return frames;
 }
 
 export function collectSprites(manifest, projectFile) {
